@@ -1,0 +1,20 @@
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&family=Rakkas&family=Rampart+One&family=Caveat+Brush&family=Patrick+Hand&family=Kalam:wght@400;700&family=Gloria+Hallelujah&family=Reenie+Beanie&family=Just+Me+Again+Down+Here&family=Mansalva&family=Leckerli+One&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+      var fonts = [
+        'Caveat Brush', 'Patrick Hand', 'Kalam', 'Gloria Hallelujah',
+        'Reenie Beanie', 'Just Me Again Down Here', 'Mansalva', 'Leckerli One'
+      ];
+      document.querySelectorAll('.hand').forEach(function(el) {
+        var pick = fonts[Math.floor(Math.random() * fonts.length)];
+        el.style.fontFamily = "'" + pick + "', cursive";
+      });
+      if (window.lucide) lucide.createIcons();
+    });
+  </script>

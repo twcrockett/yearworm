@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% include '_head.html' %}
+  <title>Daily Archive — Yearworm</title>
+</head>
+<body>
+  <div class="page-shell">
+
+    <header class="site-header site-header-compact">
+      <a href="/" class="btn-ghost">← Home</a>
+      <h1 class="site-title-sm">Daily Archive</h1>
+    </header>
+
+    {% if error %}
+    <div class="content-card">
+      <p>{{ error }}</p>
+    </div>
+    {% endif %}
+
+    <div id="archive-list">
+      <p>Loading dates...</p>
+    </div>
+
+    {% include '_footer.html' %}
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+      fetch('/api/archive-dates')
+        .then(r => r.json())
+        .then(dates => {
+          const el = document.getElementById('archive-list');
+          if (!dates.length) {
+            el.innerHTML = '<div class="content-card"><p>No past dates available yet.</p></div>';
+            return;
+          }
+          el.innerHTML = '<div class="archive-grid">' + dates.map(d => {
+            const label = d.curated ? '★ Curated' : 'Random';
+            return `
+              <div class="content-card archive-date-card">
+                <div class="archive-date">${d.date} <span class="archive-badge ${d.curated ? 'curated' : 'random'}">${label}</span></div>
+                <div class="btn-group">
+                  <a href="/daily/archive/${d.date}?mode=competitive" class="btn-secondary">Competitive</a>
+                  <a href="/daily/archive/${d.date}?mode=casual" class="btn-ghost">Casual</a>
+                </div>
+              </div>`;
+          }).join('') + '</div>';
+        })
+        .catch(() => {
+          document.getElementById('archive-list').innerHTML = '<div class="content-card"><p>Error loading archive.</p></div>';
+        });
+    });
+  </script>
+</body>
+</html>

@@ -2,35 +2,6 @@
  * Yearworm — Game Logic Module
  */
 
-// ── Navbar / footer templates ──────────────────────────────────────────────
-
-const navbarHTML = `
-<nav class="navbar">
-  <div class="navbar-container">
-    <a href="/" class="navbar-logo">
-      <img src="/static/logo.png" alt="Yearworm Logo" class="navbar-logo-img">
-      Yearworm
-    </a>
-    <ul class="navbar-menu">
-      <li><a href="/" class="navbar-item">Home</a></li>
-      <li><a href="/daily" class="navbar-item">Daily</a></li>
-      <li><a href="/free_options" class="navbar-item">Free Play</a></li>
-    </ul>
-  </div>
-</nav>
-`;
-
-const footerHTML = `
-<footer>
-  <p>
-    <a href="https://twcrockett.github.io/" target="_blank">
-      <img src="https://avatars.githubusercontent.com/u/79346208?v=4" class="footer-avatar" alt="Tay's avatar">
-    </a>
-    Made by Tay &nbsp;|&nbsp; <a href="https://github.com/twcrockett/yearworm" target="_blank">GitHub</a>
-  </p>
-</footer>
-`;
-
 // ── Global audio management ────────────────────────────────────────────────
 
 let _currentAudio = null;
@@ -71,9 +42,13 @@ class YearwormGame {
     constructor(options = {}) {
         this.options = {
             mode: 'free',
+            dailyMode: null,
+            freeMode: null,
             hintsEnabled: false,
             unlimitedGuesses: false,
             unlimitedMode: false,
+            timerEnabled: false,
+            timerSeconds: 30,
             ...options,
         };
 
@@ -83,10 +58,12 @@ class YearwormGame {
             totalYearsDifference: 0,
             totalRounds:         0,
             songResults:         [],
-            pendingResult:       null,   // data from last check-guess, used in showRoundResult
-            trackViewUrl:        null,   // Apple Music link for current song
-            submitting:          false,  // guard against double-submit
-            isCompleted:         false,  // daily already completed today
+            trackViewUrl:        null,
+            submitting:          false,
+            roundActive:         false,
+            isCompleted:         false,
+            timerInterval:       null,
+            timerRemaining:      0,
         };
 
         this.elements = {};
@@ -97,26 +74,20 @@ class YearwormGame {
     initialize(elements) {
         this.elements = elements;
 
-        // Render initial worm health bar segments
         this._renderWormSegments(10);
         this._updateWormBar(100);
 
-        // Set up hint buttons if hints enabled
         if (this.options.hintsEnabled) {
             this._injectHintButtons();
         }
 
-        // Set up static listeners (once, not per-round)
         this._setupListeners();
     }
 
     start() {
         if (this.options.mode === 'daily') {
-            // Check if already completed today
             const completed = this._checkDailyCompletion();
             if (completed) return;
-
-            // Check for in-progress session
             this._checkDailyProgress();
         }
         this.loadNewSong();
@@ -133,12 +104,15 @@ class YearwormGame {
 
     loadNewSong() {
         stopAllAudio();
+        this._stopTimer();
         this._clearGuessForm();
 
         const wrapper = this.elements.audioWrapper;
         if (wrapper) {
             wrapper.innerHTML = '<div class="no-preview-player">Loading song...</div>';
         }
+
+        this.showView('game');
 
         fetch('/get-song')
             .then(r => r.json())
@@ -151,21 +125,20 @@ class YearwormGame {
                 this.state.currentRound = song.round;
                 this.state.trackViewUrl = song.trackViewUrl || null;
 
-                // Update round counter (free mode)
                 if (this.elements.freeRoundSpan) {
                     this.elements.freeRoundSpan.textContent = song.round;
                 }
 
-                // Update progress dots (daily mode)
                 if (this.options.mode === 'daily') {
                     this._updateProgressDots(song.round);
                 }
 
-                // Build custom audio player
+                this.state.roundActive = true;
                 this._buildAudioPlayer(song.previewUrl);
 
-                // Show game view
-                this.showView('game');
+                if (this.options.timerEnabled) {
+                    this._startTimer();
+                }
             })
             .catch(err => {
                 console.error('Error loading song:', err);
@@ -182,7 +155,7 @@ class YearwormGame {
         if (!wrapper) return;
 
         if (!previewUrl) {
-            wrapper.innerHTML = '<div class="no-preview-player">No preview available for this song — give it your best guess!</div>';
+            wrapper.innerHTML = '<div class="no-preview-player">No preview available — give it your best guess!</div>';
             _currentAudio = null;
             return;
         }
@@ -254,20 +227,56 @@ class YearwormGame {
             audio.currentTime = pct * audio.duration;
         });
 
-        // Autoplay
         const savedVol = localStorage.getItem('yearworm_volume');
         audio.volume = savedVol !== null ? parseFloat(savedVol) : 0.6;
         audio.addEventListener('volumechange', () => {
             localStorage.setItem('yearworm_volume', audio.volume);
         });
 
-        setTimeout(() => {
-            if (document.hasFocus()) {
-                audio.play()
-                    .then(() => { playBtn.textContent = '⏸'; })
-                    .catch(() => { /* autoplay blocked — user can click */ });
+        audio.play()
+            .then(() => { playBtn.textContent = '⏸'; })
+            .catch(() => {});
+    }
+
+    // ── Timer (competitive mode) ───────────────────────────────────────────
+
+    _startTimer() {
+        this._stopTimer();
+        this.state.timerRemaining = this.options.timerSeconds;
+
+        const { timerFill, timerText } = this.elements;
+        if (timerFill) timerFill.style.width = '100%';
+        if (timerText) timerText.textContent = this.state.timerRemaining;
+
+        this.state.timerInterval = setInterval(() => {
+            this.state.timerRemaining--;
+            const pct = (this.state.timerRemaining / this.options.timerSeconds) * 100;
+            if (timerFill) timerFill.style.width = pct + '%';
+            if (timerText) timerText.textContent = Math.max(0, this.state.timerRemaining);
+
+            if (timerFill) {
+                timerFill.classList.toggle('timer-warning', this.state.timerRemaining <= 10);
+                timerFill.classList.toggle('timer-danger', this.state.timerRemaining <= 5);
             }
-        }, 400);
+
+            if (this.state.timerRemaining <= 0) {
+                this._onTimerExpired();
+            }
+        }, 1000);
+    }
+
+    _stopTimer() {
+        if (this.state.timerInterval) {
+            clearInterval(this.state.timerInterval);
+            this.state.timerInterval = null;
+        }
+    }
+
+    _onTimerExpired() {
+        this._stopTimer();
+        if (!this.state.submitting) {
+            this._skipSong();
+        }
     }
 
     // ── Listeners ──────────────────────────────────────────────────────────
@@ -290,19 +299,26 @@ class YearwormGame {
 
     _injectHintButtons() {
         const { titleItem, artistItem } = this.elements;
-        if (titleItem) {
+
+        const makeBtn = (id, label) => {
             const btn = document.createElement('button');
             btn.className = 'hint-btn';
-            btn.textContent = '? hint';
-            btn.id = 'title-hint-btn';
-            titleItem.appendChild(btn);
-            this._setupHintListener('title', btn);
+            btn.textContent = label;
+            btn.id = id;
+            return btn;
+        };
+
+        if (titleItem) {
+            const decadeBtn = makeBtn('decade-hint-btn', '🔍 decade (−10pts)');
+            titleItem.appendChild(decadeBtn);
+            this._setupHintListener('decade', decadeBtn);
+
+            const titleBtn = makeBtn('title-hint-btn', '🔍 title (−15pts)');
+            titleItem.appendChild(titleBtn);
+            this._setupHintListener('title', titleBtn);
         }
         if (artistItem) {
-            const btn = document.createElement('button');
-            btn.className = 'hint-btn';
-            btn.textContent = '? hint';
-            btn.id = 'artist-hint-btn';
+            const btn = makeBtn('artist-hint-btn', '🔍 artist (−15pts)');
             artistItem.appendChild(btn);
             this._setupHintListener('artist', btn);
         }
@@ -311,10 +327,10 @@ class YearwormGame {
     // ── Guess handling ─────────────────────────────────────────────────────
 
     _checkGuess() {
-        if (this.state.submitting) return;
+        if (this.state.submitting || !this.state.roundActive) return;
 
         const input  = this.elements.yearInput;
-        const errEl  = this.elements.inputError;
+        const msgEl  = this.elements.validationMsg;
         if (!input) return;
 
         const raw   = input.value.trim();
@@ -322,14 +338,21 @@ class YearwormGame {
         const currentYear = new Date().getFullYear();
 
         if (isNaN(guess) || guess < 1900 || guess > currentYear) {
-            if (errEl) errEl.textContent = 'Enter a year between 1900 and ' + currentYear;
+            if (msgEl) {
+                msgEl.textContent = 'Enter a year between 1900 and ' + currentYear;
+                msgEl.classList.add('visible');
+            }
             input.classList.add('shake');
             setTimeout(() => input.classList.remove('shake'), 400);
             return;
         }
-        if (errEl) errEl.textContent = '';
+        if (msgEl) {
+            msgEl.textContent = '';
+            msgEl.classList.remove('visible');
+        }
 
         this.state.submitting = true;
+        this._stopTimer();
         this._disableGuessForm();
 
         fetch('/check-guess', {
@@ -350,8 +373,9 @@ class YearwormGame {
     }
 
     _skipSong() {
-        if (this.state.submitting) return;
+        if (this.state.submitting || !this.state.roundActive) return;
         this.state.submitting = true;
+        this._stopTimer();
         this._disableGuessForm();
 
         fetch('/check-guess', {
@@ -372,10 +396,14 @@ class YearwormGame {
     }
 
     _handleGuessResponse(data, guess, isSkip) {
-        // Update state
+        if (data.error) {
+            console.error('Server error:', data.error);
+            this._enableGuessForm();
+            return;
+        }
+
         this.state.score = data.new_score ?? this.state.score;
 
-        // Store for results screen
         if (data.title && data.artist) {
             const result = {
                 title:          data.title,
@@ -393,17 +421,13 @@ class YearwormGame {
             }
         }
 
-        // Update score display
         if (this.options.unlimitedMode) {
-            this.state.totalYearsDifference += isSkip ? 30 : (data.year_difference || 0);
             this.state.totalRounds++;
-            const avg = (this.state.totalYearsDifference / this.state.totalRounds).toFixed(1);
-            if (this.elements.wormScoreNum) this.elements.wormScoreNum.textContent = avg;
+            if (this.elements.wormScoreNum) this.elements.wormScoreNum.textContent = data.new_score ?? 0;
         } else {
             this._updateWormBar(data.new_score ?? this.state.score);
         }
 
-        // Mark progress dot
         if (this.options.mode === 'daily') {
             const dots = this.elements.progressDots;
             const dotIdx = (this.state.currentRound || 1) - 1;
@@ -413,27 +437,35 @@ class YearwormGame {
             }
         }
 
-        // Transition to round result view
+        if (data.result === 'try_again') {
+            this._enableGuessForm();
+            const msgEl = this.elements.validationMsg;
+            if (msgEl) {
+                msgEl.textContent = data.hint || 'Try again';
+                msgEl.classList.add('visible');
+            }
+            return;
+        }
+
         this._showRoundResult(data, guess, isSkip);
     }
 
     // ── Round result view ──────────────────────────────────────────────────
 
     _showRoundResult(data, guess, isSkip) {
+        this.state.roundActive = false;
         stopAllAudio();
+        this._stopTimer();
 
         const e = this.elements;
         const diff = isSkip ? null : data.year_difference;
 
-        // Populate song info
         if (e.resultTitle)  e.resultTitle.textContent  = data.title  || '—';
         if (e.resultArtist) e.resultArtist.textContent = data.artist || '—';
         if (e.resultYear)   e.resultYear.textContent   = data.actual_year || '—';
 
-        // Timeline bar
         this._renderTimeline(guess, data.actual_year, isSkip);
 
-        // Feedback text
         if (e.resultFeedback) {
             const cls = isSkip ? 'skipped' : distClass(diff);
             e.resultFeedback.className = 'result-feedback-text ' + cls;
@@ -442,7 +474,6 @@ class YearwormGame {
                 : _feedbackText(diff, guess, data.actual_year);
         }
 
-        // Apple Music link
         if (e.appleMusicLink) {
             const url = this.state.trackViewUrl;
             e.appleMusicLink.innerHTML = url
@@ -450,11 +481,13 @@ class YearwormGame {
                 : '';
         }
 
-        // Next button label
         if (e.nextRoundBtn) {
-            const isLast = this.options.mode === 'daily' && this.state.currentRound >= 5;
-            e.nextRoundBtn.textContent = isLast ? 'See Results →' : 'Next →';
-            e.nextRoundBtn.className = 'next-btn' + (isLast ? ' see-results' : '');
+            const isDaily = this.options.mode === 'daily';
+            const isLast = isDaily && this.state.currentRound >= 5;
+            const isGameOver = !isDaily && data.game_over;
+            const showSeeResults = isLast || isGameOver;
+            e.nextRoundBtn.textContent = showSeeResults ? 'See Results →' : 'Next →';
+            e.nextRoundBtn.className = 'btn-primary next-btn';
         }
 
         this.showView('round-result');
@@ -465,12 +498,9 @@ class YearwormGame {
         if (!timelineTrack) return;
 
         const actualPct = yearToPercent(actualYear) + '%';
-
-        // Actual marker — always shown
         if (markerActual) markerActual.style.left = actualPct;
 
         if (isSkip || guess === null) {
-            // Only show actual marker
             if (markerGuess) markerGuess.style.display = 'none';
             if (timelineDist) timelineDist.style.display = 'none';
             return;
@@ -483,7 +513,6 @@ class YearwormGame {
         if (markerGuess)    markerGuess.style.left    = guessLeft;
         if (markerGuessLbl) markerGuessLbl.textContent = String(guess);
 
-        // Distance band
         if (timelineDist) {
             timelineDist.style.display = '';
             const left  = Math.min(guessPct, yearToPercent(actualYear));
@@ -492,14 +521,16 @@ class YearwormGame {
             timelineDist.style.width = (right - left) + '%';
             const cls = distClass(Math.abs(guess - actualYear));
             timelineDist.className = 'timeline-distance ' + cls;
-            // Trigger opacity transition
             requestAnimationFrame(() => timelineDist.classList.add('visible'));
         }
     }
 
     _onNextRound() {
-        const isLast = this.options.mode === 'daily' && this.state.currentRound >= 5;
-        if (isLast || (this.options.mode === 'free' && this.state.score < 0 && !this.options.unlimitedMode)) {
+        const isDaily = this.options.mode === 'daily';
+        const isLast = isDaily && this.state.currentRound >= 5;
+        const isGameOver = !isDaily && this.state.score < 0 && !this.options.unlimitedMode;
+
+        if (isLast || isGameOver) {
             this._showResults(this.state.score);
         } else {
             this.loadNewSong();
@@ -512,6 +543,17 @@ class YearwormGame {
         fetch('/get-hint?type=' + type)
             .then(r => r.json())
             .then(data => {
+                if (data.error) return;
+
+                if (type === 'decade') {
+                    if (this.elements.titleDisplay) {
+                        const existing = this.elements.titleDisplay.textContent;
+                        if (existing === '?') {
+                            this.elements.titleDisplay.textContent = data.decade;
+                            this.elements.titleDisplay.className = 'info-value revealed';
+                        }
+                    }
+                }
                 if (type === 'title' && data.title && this.elements.titleDisplay) {
                     this.elements.titleDisplay.textContent = data.title;
                     this.elements.titleDisplay.className   = 'info-value revealed';
@@ -520,6 +562,12 @@ class YearwormGame {
                     this.elements.artistDisplay.textContent = data.artist;
                     this.elements.artistDisplay.className   = 'info-value revealed';
                 }
+
+                if (data.new_score !== undefined) {
+                    this.state.score = data.new_score;
+                    this._updateWormBar(data.new_score);
+                }
+
                 if (btn) btn.disabled = true;
             })
             .catch(err => console.error('hint error:', err));
@@ -529,32 +577,28 @@ class YearwormGame {
 
     _showResults(finalScore) {
         stopAllAudio();
+        this._stopTimer();
 
         const e       = this.elements;
         const score   = typeof finalScore === 'number' ? finalScore : 0;
         const message = generateGameOverMessage(score);
 
-        // Score and worm reaction
         if (e.resultsScore) e.resultsScore.textContent = score;
         if (e.resultsMessage) e.resultsMessage.textContent = message;
 
-        // Worm face reaction on results
         if (e.resultsWorm) {
             const face = _wormFace(score);
             e.resultsWorm.textContent = face.emoji;
         }
 
-        // Already-played banner (daily)
         if (e.alreadyBanner && this.state.isCompleted) {
             e.alreadyBanner.classList.add('visible');
         }
 
-        // Round cards
         if (e.roundsList) {
             e.roundsList.innerHTML = this._renderRoundCards();
         }
 
-        // Save daily completion to localStorage
         if (this.options.mode === 'daily') {
             this._saveDailyCompletion(score);
         }
@@ -564,7 +608,7 @@ class YearwormGame {
 
     _renderRoundCards() {
         if (!this.state.songResults || this.state.songResults.length === 0) {
-            return '<p style="font-family:var(--font-hand);color:var(--c-muted)">No rounds recorded.</p>';
+            return '<p class="no-rounds-msg">No rounds recorded.</p>';
         }
 
         return this.state.songResults.map((r, i) => {
@@ -573,10 +617,15 @@ class YearwormGame {
             const cls     = isSkip ? 'skipped' : distClass(diff);
             const diffTxt = isSkip
                 ? 'skip'
-                : (diff === 0 ? 'exact!' : (r.guessedYear > r.actualYear ? '+' : '−') + Math.abs(diff) + 'yr');
+                : (diff === 0 ? 'exact!' : (r.guessedYear > r.actualYear ? '+' : '−') + Math.abs(diff) + (Math.abs(diff) === 1 ? 'yr' : 'yrs'));
             const yearsTxt = isSkip
                 ? '— → ' + r.actualYear
                 : r.guessedYear + ' → ' + r.actualYear;
+
+            let appleLinkHtml = '';
+            if (r.trackViewUrl) {
+                appleLinkHtml = `<a href="${_esc(r.trackViewUrl)}" target="_blank" rel="noopener" class="round-card-apple">🎵</a>`;
+            }
 
             return `
                 <div class="round-card">
@@ -588,6 +637,7 @@ class YearwormGame {
                     <div class="round-card-right">
                         <div class="round-card-diff ${cls}">${diffTxt}</div>
                         <div class="round-card-years">${yearsTxt}</div>
+                        ${appleLinkHtml}
                     </div>
                 </div>`;
         }).join('');
@@ -609,12 +659,10 @@ class YearwormGame {
 
     _updateWormBar(score) {
         if (this.options.mode === 'free' && !this.options.unlimitedMode) {
-            // Free mode: just update numeric display
             if (this.elements.wormScoreNum) this.elements.wormScoreNum.textContent = score;
             return;
         }
 
-        // Daily mode: full worm bar
         const segments = document.querySelectorAll('.worm-segment');
         const active   = Math.max(0, Math.min(10, Math.ceil(Math.max(0, score) / 10)));
 
@@ -622,7 +670,6 @@ class YearwormGame {
             seg.classList.toggle('lost', i >= active);
         });
 
-        // Face state
         const face = _wormFace(score);
         const faceEl = this.elements.wormFace;
         if (faceEl) {
@@ -630,7 +677,6 @@ class YearwormGame {
             faceEl.className   = 'worm-face state-' + face.state;
         }
 
-        // Numeric score
         if (this.elements.wormScoreNum) this.elements.wormScoreNum.textContent = score;
     }
 
@@ -647,21 +693,17 @@ class YearwormGame {
     // ── Form helpers ───────────────────────────────────────────────────────
 
     _clearGuessForm() {
-        const { yearInput, guessBtn, skipBtn, inputError, titleDisplay, artistDisplay } = this.elements;
+        const { yearInput, guessBtn, skipBtn, validationMsg, titleDisplay, artistDisplay } = this.elements;
         if (yearInput)     { yearInput.value = ''; yearInput.disabled = false; }
         if (guessBtn)      guessBtn.disabled  = false;
         if (skipBtn)       skipBtn.disabled   = false;
-        if (inputError)    inputError.textContent = '';
+        if (validationMsg) { validationMsg.textContent = ''; validationMsg.classList.remove('visible'); }
         if (titleDisplay)  { titleDisplay.textContent = '?'; titleDisplay.className = 'info-value unknown'; }
         if (artistDisplay) { artistDisplay.textContent = '?'; artistDisplay.className = 'info-value unknown'; }
 
-        // Re-enable hint buttons
-        const th = document.getElementById('title-hint-btn');
-        const ah = document.getElementById('artist-hint-btn');
-        if (th) th.disabled = false;
-        if (ah) ah.disabled = false;
+        const hintBtns = document.querySelectorAll('.hint-btn');
+        hintBtns.forEach(b => b.disabled = false);
 
-        // Reset timeline visibility for next round
         const { timelineDist, markerGuess } = this.elements;
         if (timelineDist) { timelineDist.className = 'timeline-distance'; timelineDist.style.display = 'none'; }
         if (markerGuess)  markerGuess.style.display = '';
@@ -681,18 +723,30 @@ class YearwormGame {
         if (skipBtn)   skipBtn.disabled   = false;
     }
 
-    // ── localStorage — daily ───────────────────────────────────────────────
+    // ── localStorage — daily (mode-aware keys) ─────────────────────────────
+
+    _storageKey(suffix) {
+        const modeTag = this.options.dailyMode || 'competitive';
+        return `daily_${modeTag}_${suffix}`;
+    }
 
     _saveDailyCompletion(finalScore) {
         try {
             const record = {
                 date:        new Date().toISOString().split('T')[0],
                 score:       parseInt(finalScore),
+                mode:        this.options.dailyMode || 'competitive',
                 results:     this.state.songResults,
                 completedAt: new Date().toISOString(),
             };
-            localStorage.setItem('dailyChallenge', JSON.stringify(record));
-            localStorage.removeItem('dailyProgress');
+            localStorage.setItem(this._storageKey('completed'), JSON.stringify(record));
+            localStorage.removeItem(this._storageKey('progress'));
+            // Same songs for both modes — mark the other as completed too
+            const otherMode = this.options.dailyMode === 'competitive' ? 'casual' : 'competitive';
+            const otherKey = `daily_${otherMode}_completed`;
+            if (!localStorage.getItem(otherKey)) {
+                localStorage.setItem(otherKey, JSON.stringify(record));
+            }
         } catch (e) {
             console.error('Error saving daily completion:', e);
         }
@@ -701,7 +755,7 @@ class YearwormGame {
     _saveDailyProgress() {
         if (this.options.mode !== 'daily') return;
         try {
-            localStorage.setItem('dailyProgress', JSON.stringify({
+            localStorage.setItem(this._storageKey('progress'), JSON.stringify({
                 date:         new Date().toISOString().split('T')[0],
                 currentRound: this.state.currentRound,
                 score:        this.state.score,
@@ -714,7 +768,7 @@ class YearwormGame {
 
     _checkDailyProgress() {
         try {
-            const raw = localStorage.getItem('dailyProgress');
+            const raw = localStorage.getItem(this._storageKey('progress'));
             if (!raw) return;
             const progress = JSON.parse(raw);
             if (progress.date !== new Date().toISOString().split('T')[0]) return;
@@ -733,12 +787,11 @@ class YearwormGame {
     _checkDailyCompletion() {
         if (this.options.mode !== 'daily') return false;
         try {
-            const raw = localStorage.getItem('dailyChallenge');
+            const raw = localStorage.getItem(this._storageKey('completed'));
             if (!raw) return false;
             const record = JSON.parse(raw);
             if (record.date !== new Date().toISOString().split('T')[0]) return false;
 
-            // Already completed — load stored results and show results screen
             this.state.songResults = record.results ?? [];
             this.state.score       = record.score ?? 0;
             this.state.isCompleted = true;
@@ -756,6 +809,7 @@ class YearwormGame {
         if (this.options.mode !== 'daily') return;
 
         const today = new Date().toISOString().split('T')[0].replace(/-/g, '/');
+        const modeLabel = this.options.dailyMode === 'casual' ? '☕' : '⚡';
         const diffs = this.state.songResults.map(r => {
             if (r.isSkip) return 'SKIP';
             if (r.yearDifference === 0) return '✓';
@@ -763,7 +817,7 @@ class YearwormGame {
         }).join(' | ');
 
         const score  = this.state.score;
-        const text   = `Yearworm ${today}\n\n${diffs}\n\nFinal Score: ${score}`;
+        const text   = `Yearworm ${modeLabel} ${today}\n\n${diffs}\n\nFinal Score: ${score}`;
 
         navigator.clipboard.writeText(text)
             .then(() => {
@@ -789,13 +843,14 @@ function _wormFace(score) {
     return { emoji: '💀', state: 'dead' };
 }
 
-function _feedbackText(diff, guess, actual) {
-    if (diff === 0)   return 'Exact year! Perfect! 🎯';
-    if (diff <= 2)    return 'Only ' + diff + (diff === 1 ? ' year' : ' years') + ' off — almost there!';
-    if (diff <= 5)    return diff + ' years off — pretty close!';
-    if (diff <= 10)   return diff + ' years off — getting warm.';
-    if (diff <= 20)   return diff + ' years off — a bit cold.';
-    return diff + ' years off — not quite the same era!';
+function _feedbackText(diff) {
+    if (diff === 0) return 'Exact year! Perfect!';
+    const unit = diff === 1 ? 'year' : 'years';
+    if (diff <= 2)  return 'Only ' + diff + ' ' + unit + ' off — almost there!';
+    if (diff <= 5)  return diff + ' ' + unit + ' off — pretty close!';
+    if (diff <= 10) return diff + ' ' + unit + ' off — getting warm.';
+    if (diff <= 20) return diff + ' ' + unit + ' off — not quite.';
+    return diff + ' ' + unit + ' off — not even the same era!';
 }
 
 function _esc(str) {
@@ -803,75 +858,36 @@ function _esc(str) {
     return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// ── Navbar injection ───────────────────────────────────────────────────────
-
-function injectNavbar() {
-    document.body.insertAdjacentHTML('afterbegin', navbarHTML);
-    const path = window.location.pathname;
-    document.querySelectorAll('.navbar-item').forEach(item => {
-        const href = item.getAttribute('href');
-        if (path === href || (href !== '/' && path.startsWith(href))) {
-            item.classList.add('active');
-        }
-    });
-}
-
-// ── Shared helpers kept for any legacy callers ────────────────────────────
-
-function formatYearDifferenceFeedback(diff, actual, isCorrect) {
-    if (isCorrect) return 'Exact year! Perfect! 🎯';
-    return 'Off by ' + diff + ' ' + (diff === 1 ? 'year' : 'years') + '. The actual year was ' + actual + '.';
-}
-
 function generateGameOverMessage(score) {
     const expert = [
-        "Sweet Child O' Mine! You're a bona fide music historian! 🎸",
-        "You've got the Knowledge! 🏆",
-        "Don't Stop Believin' in your music expertise! 🌟",
-        "You must have Spotify on 24/7. Dynamite! 💯",
-        "Another One Bites The Dust! You crushed it! 👑",
+        "You're a bona fide music historian!",
+        "You've got the ear of a decade-hopper!",
+        "The worm is impressed.",
     ];
     const good = [
-        "You can't always get what you want, but you got most of these! 🎵",
-        "Hit me baby one more time — with another challenge please! 🎤",
-        "We Will Rock You… with a slightly harder quiz next time! 👏",
-        "Not quite a Smooth Criminal of music knowledge, but close! 🕴️",
-        "That's The Way we like your answers! 👍",
+        "Solid ear — you know your stuff!",
+        "Not bad at all. The worm nods approvingly.",
+        "A few decades off here and there, but strong!",
     ];
     const avg = [
-        "Every Rose Has Its Thorn, and every player misses some! 🌹",
-        "With A Little Help From My Friends, you might score higher next time! 👫",
-        "Don't Stop 'Til You Get Enough... correct answers, that is! 🕺",
-        "Like Britney says, Oops! But it's okay. 😅",
-        "More than a feeling — you've got some music knowledge brewing! 🎸",
+        "Every miss is a song worth discovering.",
+        "The worm believes in you. Try again?",
+        "A mixed bag — but that's how you learn!",
     ];
     const low = [
-        "Yesterday, all your troubles seemed so far away… 🎹",
-        "Livin' On A Prayer with some of those guesses! 🙏",
-        "Sweet Dreams are made of… better scores than this! Keep trying! 💤",
-        "Bye Bye Bye to your bragging rights — for now! 👋",
+        "The worm has seen better days… and so have you.",
+        "Music spans a lot of years. Keep exploring!",
+        "Rough round — but there's always tomorrow.",
     ];
     const pool = score >= 90 ? expert : score >= 70 ? good : score >= 50 ? avg : low;
     return pool[Math.floor(Math.random() * pool.length)];
 }
 
-function validateYearInput(year) {
-    const cur = new Date().getFullYear();
-    if (isNaN(year) || year < 1900 || year > cur) {
-        return { valid: false, message: 'Enter a year between 1900 and ' + cur };
-    }
-    return { valid: true };
-}
+// ── Screen-reader-only utility ─────────────────────────────────────────────
+
+// .sr-only class is defined in CSS
 
 // CommonJS export (for any test runner)
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {
-        YearwormGame,
-        injectNavbar,
-        formatYearDifferenceFeedback,
-        generateGameOverMessage,
-        validateYearInput,
-        navbarHTML,
-        footerHTML,
-    };
+    module.exports = { YearwormGame, generateGameOverMessage };
 }

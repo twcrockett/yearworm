@@ -1,56 +1,105 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  {% include '_head.html' %}
   <title>Yearworm</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=Familjen+Grotesk:wght@400;500;600;700&family=Rampart+One&display=swap" rel="stylesheet">
 </head>
+
 <body>
+  <div class="page-shell">
 
-  <div class="landing-hero">
-    <img src="/static/logo.png" alt="Yearworm" class="landing-logo">
-    <h1 class="landing-title">Yearworm</h1>
-    <p class="landing-tagline">Can you guess the year just by listening?</p>
-    <p class="landing-song-count" id="song-count-text">loading songs...</p>
+    <header class="site-header">
+      <img src="/static/logo.png" alt="Yearworm" class="site-logo">
+      <div class="site-header-text">
+        <h1 class="site-title">Yearworm</h1>
+        <p class="site-tagline hand">Can you guess the year just by listening?</p>
+      </div>
+    </header>
+
+    <div class="page-body">
+      <div class="col-primary">
+
+        <div class="mode-card mode-daily">
+          <h3 class="mode-card-title">daily challenge</h3>
+          <p class="mode-card-desc hand">The classic Yearworm. See if you can beat your friends!</p>
+          <div class="mode-row">
+            <div class="mode-row-text">
+              <span class="mode-row-label">Competitive</span>
+              <span class="mode-row-blurb">One guess, 30-second timer, no hints.</span>
+            </div>
+            <a href="/daily?mode=competitive" class="icon-btn icon-btn-competitive"><i data-lucide="play"></i></a>
+          </div>
+          <div class="mode-row">
+            <div class="mode-row-text">
+              <span class="mode-row-label">Casual</span>
+              <span class="mode-row-blurb">Take your time. Hints allowed.</span>
+            </div>
+            <a href="/daily?mode=casual" class="icon-btn icon-btn-casual"><i data-lucide="play"></i></a>
+          </div>
+        </div>
+
+        <a href="/archive" class="mode-card mode-card-horizontal mode-archive">
+          <div class="icon-btn icon-btn-archive"><i data-lucide="rewind"></i></div>
+          <div class="mode-card-horizontal-text">
+            <h3 class="mode-card-title">daily archive</h3>
+            <p class="mode-card-desc hand">Play back your favorite daily challenges.</p>
+          </div>
+        </a>
+
+        <a href="/free_options" class="mode-card mode-card-horizontal mode-freeplay">
+          <div class="mode-card-horizontal-text">
+            <h3 class="mode-card-title">free play</h3>
+            <p class="mode-card-desc hand">Play for fun without limits! Classic and unlimited modes.</p>
+          </div>
+          <div class="icon-btn icon-btn-free"><i data-lucide="repeat"></i></div>
+        </a>
+
+        <div class="content-card about-section">
+          <h3 class="content-card-title">about yearworm!</h3>
+          <p>ideas...bleh</p>
+        </div>
+      </div>
+
+      <div class="col-secondary">
+        <div class="stat-card" id="song-count-card">
+          <span class="stat-label hand">the worm has devoured</span>
+          <span class="stat-number" id="song-count-num">—</span>
+          <span class="stat-label hand">songs so far</span>
+        </div>
+
+        <div class="content-card changelog">
+          <h3 class="content-card-title">updates</h3>
+          <ul class="changelog-list">
+            <li><strong>Jun 2026</strong> — 4 game modes: competitive, casual, normal, unlimited</li>
+            <li><strong>Mar 2025</strong> — Daily challenge + free play launched</li>
+          </ul>
+        </div>
+
+        <div class="content-card">
+          <h3 class="content-card-title">links</h3>
+          <ul class="link-list">
+            <li><a href="https://github.com/twcrockett/yearworm" target="_blank" rel="noopener"><svg class="icon icon-inline" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> GitHub</a></li>
+            <li><a href="https://github.com/twcrockett/yearworm/issues" target="_blank" rel="noopener"><i data-lucide="bug" class="icon icon-inline"></i> Report a bug</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    {% include '_footer.html' %}
   </div>
 
-  <div class="mode-grid">
-    <a href="/daily" class="mode-card daily">
-      <div class="mode-card-icon">📅</div>
-      <h2 class="mode-card-title">Daily Challenge</h2>
-      <p class="mode-card-desc">Five songs. One shot each. A new set every day — same for everyone. Compare scores with friends.</p>
-      <span class="mode-card-cta">Play today's →</span>
-    </a>
-
-    <a href="/free_options" class="mode-card free">
-      <div class="mode-card-icon">∞</div>
-      <h2 class="mode-card-title">Free Play</h2>
-      <p class="mode-card-desc">No limits, no pressure. Pick your settings and go for as long as you want.</p>
-      <span class="mode-card-cta">Start playing →</span>
-    </a>
-  </div>
-
-  <script src="/static/common.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', function () {
-      injectNavbar();
-      document.body.insertAdjacentHTML('beforeend', footerHTML);
-
       fetch('/get-song-count')
         .then(r => r.json())
         .then(data => {
-          const el = document.getElementById('song-count-text');
-          if (el) el.textContent = 'the worm has devoured ' + data.count.toLocaleString() + ' songs so far';
+          const el = document.getElementById('song-count-num');
+          if (el) el.textContent = data.count.toLocaleString();
         })
-        .catch(() => {
-          const el = document.getElementById('song-count-text');
-          if (el) el.textContent = '';
-        });
+        .catch(() => { });
     });
   </script>
 </body>
+
 </html>
